@@ -1,0 +1,25 @@
+{
+  "name": "grok-search",
+  "version": "0.1.0",
+  "description": "Agent skill scripts for Grok-powered web search, fetch, and site mapping",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.17"
+  },
+  "scripts": {
+    "fetch": "node scripts/fetch.js",
+    "map": "node scripts/map.js",
+    "search": "node scripts/search.js",
+    "benchmark": "node benchmarks/run-responses-15q.mjs",
+    "benchmark:score": "node benchmarks/score-responses-15q.mjs",
+    "test": "node tests/sources.test.js && node tests/proxy.test.js && node tests/responses.test.js && node tests/chat.test.js && node tests/argv.test.js",
+    "test:argv": "node tests/argv.test.js",
+    "test:chat": "node tests/chat.test.js",
+    "test:sources": "node tests/sources.test.js"
+  },
+  "dependencies": {
+    "undici": "^6.27.0"
+  }
+}

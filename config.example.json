@@ -1,0 +1,22 @@
+{
+  "apiUrl": "https://your-openai-compatible-endpoint/v1",
+  "apiKey": "your-grok-api-key",
+  "apiProvider": "openai-compatible",
+  "searchEndpoint": "responses",
+  "model": "grok-4.3",
+  "responsesMaxTurns": 3,
+  "responsesReasoningEffort": "low",
+  "responsesAllowedDomains": [],
+  "responsesExcludedDomains": [],
+  "responsesIncludeXSearch": false,
+  "responsesAllowedXHandles": [],
+  "responsesExcludedXHandles": [],
+  "responsesOpenRouterEngine": "auto",
+  "defaultExtra": 6,
+  "sourceChars": 400,
+  "tavilyApiKey": "",
+  "tavilyApiUrl": "https://api.tavily.com",
+  "firecrawlApiKey": "",
+  "firecrawlApiUrl": "https://api.firecrawl.dev/v2",
+  "outputDir": ""
+}
