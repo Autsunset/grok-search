@@ -25,6 +25,138 @@ npm install
 ./scripts/map.js https://docs.example.com --limit 20
 ```
 
+## Agent setup wizard
+
+**Interactive install flow for agents.** When the user asks to install/configure/setup grok-search, follow these steps in order. Do not invent the protocol or model for them, and never echo a full API key in chat.
+
+Call the skill root `SKILL_ROOT` (for example `~/.claude/skills/grok-search` or this repo). Config file:
+
+```text
+~/.config/grok-search/config.json
+```
+
+### Step 0 — Self-check (before asking)
+
+| Check | How | Pass |
+| --- | --- | --- |
+| Node.js | `node -v` | `>= 18.17` |
+| Skill tree | `ls "$SKILL_ROOT/scripts/search.js"` | file exists |
+| Dependencies | `test -d "$SKILL_ROOT/node_modules/undici"` | present; else `npm install` in `SKILL_ROOT` |
+| Existing config | read `~/.config/grok-search/config.json` if any | note `apiUrl` / masked `apiKey` / `searchEndpoint` / `model` |
+| Proxy (optional) | `HTTP(S)_PROXY` / `ALL_PROXY` / `GROK_PROXY` | only ask later if network fails |
+
+Stop for Node upgrades or `npm install` failures. If config already looks complete, summarize it and ask whether to overwrite or change one field. Then brief the user and go to step 1.
+
+### Step 1 — Ask search protocol
+
+1. **`chat` (grok2api / NewAPI)** → `{apiUrl}/chat/completions`; models like `grok-4.3-fast`, `grok-4.20-fast`, `grok-4.20-0309-non-reasoning`.  
+2. **`responses` (CPA / xAI-style)** → `{apiUrl}/responses`; on many relays only CPA models such as `grok-4.5` actually search.
+
+If the user is unsure: grok2api/NewAPI/relay → suggest **`chat`**; CPA/official xAI/`grok-4.5` Responses → suggest **`responses`**.
+
+### Step 2 — Collect apiUrl and apiKey
+
+- `apiUrl`: base only — no `/chat/completions` or `/responses` suffix.  
+- `apiKey`: bearer / `sk-...` — store to disk, show only a mask in chat.  
+- `apiProvider`: `openrouter` if URL contains `openrouter`, `xai` if `api.x.ai`, else `openai-compatible`.
+
+### Step 3 — Ask model
+
+| Protocol | Suggested models |
+| --- | --- |
+| `chat` | `grok-4.3-fast` (default suggestion), `grok-4.20-fast`, `grok-4.20-0309-non-reasoning` |
+| `responses` | often `grok-4.5` on CPA relays; use the provider’s real model id |
+
+Do not default chat to CPA `grok-4.5`. Do not force `responses` + fast models on chat-only relays.
+
+### Step 4 — Write config
+
+```bash
+mkdir -p ~/.config/grok-search
+chmod 700 ~/.config/grok-search
+```
+
+Write `~/.config/grok-search/config.json` with mode `600`.
+
+**chat / grok2api:**
+
+```json
+{
+  "apiUrl": "https://user-base/v1",
+  "apiKey": "user-key",
+  "apiProvider": "openai-compatible",
+  "searchEndpoint": "chat",
+  "model": "grok-4.3-fast",
+  "defaultExtra": 6,
+  "sourceChars": 400
+}
+```
+
+**responses:**
+
+```json
+{
+  "apiUrl": "https://user-base/v1",
+  "apiKey": "user-key",
+  "apiProvider": "openai-compatible",
+  "searchEndpoint": "responses",
+  "model": "grok-4.5",
+  "responsesMaxTurns": 3,
+  "responsesReasoningEffort": "low",
+  "defaultExtra": 6,
+  "sourceChars": 400
+}
+```
+
+Confirm protocol, model, masked key, and path.
+
+### Step 5 — Ask whether to test
+
+- **No** → report path + sample command; **setup complete**.  
+- **Yes** → step 6.
+
+### Step 6 — Connectivity test
+
+```bash
+node "$SKILL_ROOT/scripts/search.js" --no-extra "latest news"
+```
+
+**Success:** exit `0`, no `error`, `diagnostics.grok_endpoint` matches the chosen protocol, non-empty `answer.text`. Prefer `sources.grok.length >= 1` or search-call counters > 0; if the answer is clearly live but citations are missing, pass with a warning.
+
+**Failure:** do not blindly retry; use step 7 and ask the user for the missing fix.
+
+### Step 7 — Failure branches
+
+| Symptom | Likely cause | Ask / do |
+| --- | --- | --- |
+| URL/key missing codes | wrong config path | re-check `~/.config/grok-search/config.json` |
+| `HTTP 401` / `403` | bad key | new key for this `apiUrl` |
+| `HTTP 404` on chat/responses path | wrong protocol or `/v1` | confirm protocol + base URL |
+| `HTTP 422` / tool unsupported | model/endpoint mismatch | switch protocol or model |
+| `model_not_found` | wrong model id | copy exact id from the gateway |
+| `402` / quota exhausted | billing | top up; optional Tavily extras |
+| `429` | rate limit | wait / proxy / other channel |
+| timeout / network | proxy | `GROK_PROXY=...` or `off` |
+| success JSON but “cannot browse” | search not enabled | align endpoint + model; confirm gateway web search |
+| empty chat/responses body | upstream empty | change model/protocol and retest |
+
+After each fix, ask before retesting. Avoid infinite loops; ask for gateway model + web-search capability (never the key).
+
+### Done checklist
+
+- [ ] Node `>=18.17`, deps installed  
+- [ ] config `600` with matching `searchEndpoint` + `model`  
+- [ ] optional test passed with correct `grok_endpoint`  
+- [ ] full API key never printed in chat  
+
+### Minimal commands after setup
+
+```bash
+node "$SKILL_ROOT/scripts/search.js" --no-extra "query"
+node "$SKILL_ROOT/scripts/fetch.js" https://example.com
+node "$SKILL_ROOT/scripts/map.js" https://example.com --limit 5
+```
+
 ## Use With pi (Example)
 
 Clone or copy this directory into your pi skills location, then enable the skill through `SKILL.md`.

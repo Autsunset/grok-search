@@ -25,6 +25,182 @@ npm install
 ./scripts/map.js https://docs.example.com --limit 20
 ```
 
+## Agent 安装与配置向导
+
+**给 agent 看的交互式安装流程。** 当用户说「安装 / 配置 / setup grok-search」时，严格按下列步骤执行；不要跳步替用户猜协议或模型，也不要把 API key 回显到聊天里。
+
+技能根目录记为 `SKILL_ROOT`（例如 `~/.claude/skills/grok-search` 或本仓库路径）。配置文件固定为：
+
+```text
+~/.config/grok-search/config.json
+```
+
+### 步骤 0 — 自查环境（先做，不先问）
+
+在提问前，agent 自己检查并汇报：
+
+| 检查项 | 命令 / 方式 | 通过条件 |
+| --- | --- | --- |
+| Node.js | `node -v` | `>= 18.17` |
+| 技能目录 | `ls "$SKILL_ROOT/scripts/search.js"` | 文件存在 |
+| 依赖 | `test -d "$SKILL_ROOT/node_modules/undici"` | 存在；否则在 `SKILL_ROOT` 执行 `npm install` |
+| 已有配置 | 读取 `~/.config/grok-search/config.json`（若存在） | 记下是否已有 `apiUrl` / `apiKey` / `searchEndpoint` / `model`（key 只显示前后各 4 位） |
+| 代理（可选） | 环境变量 `HTTP(S)_PROXY` / `ALL_PROXY` / `GROK_PROXY` | 仅在后续网络失败时再追问 |
+
+若 Node 版本不够：停下来让用户升级 Node，不要继续写配置。  
+若 `npm install` 失败：展示错误摘要，按「依赖安装失败」分支处理。  
+若配置已完整且用户只是想「修一下」：先摘要现有配置，再问是覆盖还是只改某一项。
+
+自查结束后，用一两句话告诉用户环境是否就绪，然后进入步骤 1。
+
+### 步骤 1 — 询问搜索协议
+
+只问一次，选项必须说清楚：
+
+1. **`chat`（推荐 grok2api / NewAPI）**  
+   - 请求 `{apiUrl}/chat/completions`  
+   - 适合 `grok-4.3-fast`、`grok-4.20-fast`、`grok-4.20-0309-non-reasoning`  
+   - 多数中转的「快模型联网」走这条  
+
+2. **`responses`（CPA / xAI 风格）**  
+   - 请求 `{apiUrl}/responses`  
+   - 许多中转上 **只有 `grok-4.5` 一类 CPA 模型** 能真正联网搜索  
+   - 官方 xAI / 明确支持 Responses `web_search` 时用这条  
+
+用户说不清时：若对方提到 grok2api、NewAPI、中转、`sk-` 网关 → 默认建议 **`chat`**；若提到 CPA、官方 xAI、`grok-4.5` Responses → 建议 **`responses`**。  
+把选择记为 `searchEndpoint`。
+
+### 步骤 2 — 索取 API URL 与 Key
+
+请用户提供（可分两条消息）：
+
+- **apiUrl**：base URL，**不要**带 `/chat/completions` 或 `/responses` 后缀。示例：`https://api.example.com/v1`  
+- **apiKey**：Bearer token / `sk-...`  
+
+规则：
+
+- 不要在回复中完整复述 key；写入文件后只回显掩码（如 `sk-1a2b****9z0y`）。  
+- 若用户已有配置且只给了新 key，可只更新 `apiKey`。  
+- `apiProvider`：URL 含 `openrouter` → `openrouter`；含 `api.x.ai` → `xai`；否则 → `openai-compatible`（中转请写 `openai-compatible`）。  
+
+### 步骤 3 — 询问模型
+
+根据步骤 1 推荐，但仍以用户最终输入为准：
+
+| 协议 | 推荐模型 |
+| --- | --- |
+| `chat` | `grok-4.3-fast`（默认建议）、`grok-4.20-fast`、`grok-4.20-0309-non-reasoning` |
+| `responses` | 中转 CPA 常用 `grok-4.5`；官方 xAI 按其文档模型 ID |
+
+明确提醒：**不要**在 chat 路径默认用 `grok-4.5`（CPA）；**不要**在只支持 chat 联网的中转上硬选 responses + 快模型。
+
+### 步骤 4 — 写入配置
+
+```bash
+mkdir -p ~/.config/grok-search
+chmod 700 ~/.config/grok-search
+```
+
+写入 `~/.config/grok-search/config.json`（`chmod 600`），最小可用示例：
+
+**chat / grok2api：**
+
+```json
+{
+  "apiUrl": "https://用户提供的base/v1",
+  "apiKey": "用户提供的key",
+  "apiProvider": "openai-compatible",
+  "searchEndpoint": "chat",
+  "model": "grok-4.3-fast",
+  "defaultExtra": 6,
+  "sourceChars": 400
+}
+```
+
+**responses：**
+
+```json
+{
+  "apiUrl": "https://用户提供的base/v1",
+  "apiKey": "用户提供的key",
+  "apiProvider": "openai-compatible",
+  "searchEndpoint": "responses",
+  "model": "grok-4.5",
+  "responsesMaxTurns": 3,
+  "responsesReasoningEffort": "low",
+  "defaultExtra": 6,
+  "sourceChars": 400
+}
+```
+
+可选：用户若有 Tavily key，可再问是否写入 `tavilyApiKey`（非安装必需）。
+
+写完后简短确认：协议、模型、掩码后的 key、配置路径。
+
+### 步骤 5 — 询问是否测试
+
+问用户：是否现在跑一次连通性测试？
+
+- **否** → 说明配置已写入路径，并给出一条示例命令；**安装结束**。  
+- **是** → 进入步骤 6。
+
+### 步骤 6 — 连通性测试
+
+在 `SKILL_ROOT` 执行（关闭 extra，只测 Grok 通道）：
+
+```bash
+node "$SKILL_ROOT/scripts/search.js" --no-extra "随便搜个新闻"
+```
+
+**成功判定（全部满足）：**
+
+- 退出码 `0`  
+- stdout JSON **没有** `error` 字段  
+- `diagnostics.grok_endpoint` 等于用户选的 `chat` 或 `responses`  
+- `answer.text` 非空  
+- 理想情况：`sources.grok` 长度 ≥ 1，或 `diagnostics.chat_web_search_calls` / `responses_web_search_calls` > 0（部分上游不回传 citation，只要 answer 明显基于实时检索也可算通过，但要告诉用户「无 citation」）
+
+**成功** → 告知「安装配置完成」，列出配置路径与示例搜索命令；结束。
+
+**失败** → 不要盲目重试同一命令；按步骤 7 分支，**针对原因向用户追问/请用户改配置**。
+
+### 步骤 7 — 失败原因与追问
+
+从 stdout JSON 读 `error.code`、`error.message`、`diagnostics`（HTTP 状态常在 message 的 `HTTP NNN:` 里）。
+
+| 现象 | 可能原因 | Agent 应问 / 应做 |
+| --- | --- | --- |
+| `GROK_API_URL 未配置` / `GROK_API_KEY 未配置` | 配置路径错误或未写入 | 确认是否写到 `~/.config/grok-search/config.json`；检查权限；重新步骤 2–4 |
+| `HTTP 401` / `403` | key 错误、过期、无权限 | 请用户核对/更换 apiKey；确认 key 是否属于该 apiUrl |
+| `HTTP 404` 且路径像 `/responses` 或 `/chat/completions` | 协议与网关不匹配，或 base URL 多/少了 `/v1` | 问用户网关文档里搜索走 chat 还是 responses；请用户确认 base 是否应含 `/v1`；可建议切换 `searchEndpoint` |
+| `HTTP 422` / 协议不支持 / tool 报错 | 模型或 endpoint 不支持 `web_search` | 问是否换协议；chat 建议换 `grok-4.3-fast`；responses 问是否应改用 `grok-4.5` |
+| `model_not_found` / 无可用渠道 | 模型 ID 在该中转不存在 | 请用户从中转后台复制**确切**模型名再写入 `model` |
+| `HTTP 402` / `GROK_QUOTA_EXHAUSTED` / 额度、余额 | 欠费或配额用尽 | 请用户检查中转余额；可选配置 Tavily 做 extra 降级（安装本身仍算配置成功但搜索不可用） |
+| `HTTP 429` | 限流 | 问是否稍后重试；是否需代理；是否换 key/渠道 |
+| 超时 / 网络错误 / `fetch failed` | 代理或出境网络 | 问是否使用代理；可试 `GROK_PROXY=http://127.0.0.1:7890`（端口按用户环境）；或 `GROK_PROXY=off` |
+| 退出 0 但 answer 称「无法联网」且无 sources | 请求达模型但未启用搜索 | 确认 `searchEndpoint` 与模型匹配；chat 是否误用 responses-only 模型；请用户确认该模型在中转面板是否开启联网 |
+| `GROK_CHAT_EMPTY` / `GROK_RESPONSES_EMPTY` | 上游空响应 | 换模型或协议后重测；把脱敏后的 `diagnostics` 摘要给用户 |
+| `npm` / 依赖错误 | 环境问题 | 检查 Node 版本与网络；代理下重装 `npm install` |
+
+每轮修复后：只改相关字段 → 再问是否重测 → 用户同意再跑步骤 6。  
+连续失败时：汇总已尝试项，避免死循环；请用户提供中转控制台里的「模型 ID + 是否支持 web search」截图/说明（不要 key）。
+
+### 安装完成检查清单
+
+- [ ] Node `>=18.17`，`npm install` 已完成  
+- [ ] `~/.config/grok-search/config.json` 权限 `600`  
+- [ ] `searchEndpoint` + `model` 与用户网关一致  
+- [ ] 用户同意测试时：`--no-extra` 搜索成功且 `grok_endpoint` 正确  
+- [ ] 未在聊天中泄露完整 API key  
+
+### 安装后最小命令
+
+```bash
+node "$SKILL_ROOT/scripts/search.js" --no-extra "query"
+node "$SKILL_ROOT/scripts/fetch.js" https://example.com
+node "$SKILL_ROOT/scripts/map.js" https://example.com --limit 5
+```
+
 ## 在 pi 中使用（示例）
 
 把本目录 clone 或复制到你的 pi skills 位置，然后通过 `SKILL.md` 启用这个 skill。

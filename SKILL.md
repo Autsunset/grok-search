@@ -1,11 +1,28 @@
 ---
 name: grok-search
-description: Use when the user explicitly asks to search the web, check latest/current facts, fetch a URL, or discover pages on a website. Do not use for local code search or stable offline knowledge unless the user asks for live web access.
+description: Use when the user explicitly asks to search the web, check latest/current facts, fetch a URL, or discover pages on a website. Also use when the user asks to install, configure, or setup grok-search (API URL/key, chat vs responses). Do not use for local code search or stable offline knowledge unless the user asks for live web access.
 ---
 
 # Grok Search
 
 Node scripts for web search, URL fetch, and lightweight site mapping. Run `npm install` once if dependencies are not installed, then run the scripts directly — there is no MCP server or extension to call.
+
+## Install Or Configure (agent wizard)
+
+When the user asks to **install / configure / setup** this skill, follow **README.md →「Agent 安装与配置向导」** (English: README.en.md →「Agent setup wizard」). Do not improvise a shorter flow.
+
+Order:
+
+1. **Self-check** Node `>=18.17`, skill path, `npm install`, existing `~/.config/grok-search/config.json` (mask any key).
+2. **Ask protocol**: `chat` (grok2api/NewAPI; `grok-4.3-fast` / `grok-4.20-*`) vs `responses` (CPA-style; often `grok-4.5` only).
+3. **Ask** `apiUrl` (base only) and `apiKey` (never echo full key).
+4. **Ask** model id; write `~/.config/grok-search/config.json` with mode `600`.
+5. **Ask** whether to test. Only if yes, run:
+   `node "$SKILL_ROOT/scripts/search.js" --no-extra "随便搜个新闻"`
+6. **Success** if exit 0, no `error`, `diagnostics.grok_endpoint` matches choice, non-empty `answer.text`.
+7. **On failure**, branch by `error` / HTTP status / empty search (401 key, 404 protocol/URL, 422 model, quota, proxy, model_not_found, no citations) and ask the user for the specific fix — then retest only if they agree.
+
+If search later returns `GROK_API_URL 未配置` or `GROK_API_KEY 未配置`, run this wizard instead of inventing env vars.
 
 ## Choose The Script
 
